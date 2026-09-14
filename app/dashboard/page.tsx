@@ -173,7 +173,7 @@ const createDefaultItem = (offsetHours: number = 0): PostItem => {
 };
 
 export default function Dashboard() {
-  const { activeAccount } = useAccounts();
+  const { accounts, activeAccount, setActiveAccount } = useAccounts();
   
   const [items, setItems] = useState<PostItem[]>([]);
   const [activeItemIndex, setActiveItemIndex] = useState<number>(0);
@@ -657,6 +657,27 @@ export default function Dashboard() {
                 <p className="text-xs text-slate-500 mt-0.5">Schedule multiple videos & photos at different dates & times</p>
               </div>
               <div className="flex items-center gap-3">
+                {accounts.length > 0 && (
+                  <div className="relative group">
+                    <select
+                      className="text-sm font-semibold bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-xl hover:bg-slate-50 transition-colors shadow-sm outline-none appearance-none pr-8 cursor-pointer"
+                      value={activeAccount?.id || ''}
+                      onChange={(e) => {
+                        const acc = accounts.find(a => a.id === e.target.value);
+                        if (acc) setActiveAccount(acc);
+                      }}
+                    >
+                      {accounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.account_name} ({acc.platform === 'instagram' ? 'IG' : 'FB'})
+                        </option>
+                      ))}
+                    </select>
+                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-slate-500">
+                      <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/></svg>
+                    </div>
+                  </div>
+                )}
                 <a 
                   href="/bulk_post_template.csv" 
                   download 
