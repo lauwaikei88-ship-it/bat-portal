@@ -83,16 +83,20 @@ export async function GET(req: NextRequest) {
       const formatType = post.format_type || 'FEED';
       let finalPostId = null;
 
-      // Post to Instagram
+      // Post to Instagram (prefer the exact social_account_id selected for this post!)
       if (post.post_to_ig) {
-        const igAccount = userAccounts.find((a: any) => a.platform === 'instagram');
+        const igAccount =
+          userAccounts.find((a: any) => a.platform === 'instagram' && String(a.id) === String(post.social_account_id)) ||
+          userAccounts.find((a: any) => a.platform === 'instagram');
         if (!igAccount) throw new Error('Instagram account not connected');
         finalPostId = await postToInstagram(mediaUrls, post.caption, igAccount.access_token, igAccount.platform_account_id, formatType, post.media_type);
       }
       
-      // Post to Facebook
+      // Post to Facebook (prefer the exact social_account_id selected for this post!)
       if (post.post_to_fb) {
-        const fbAccount = userAccounts.find((a: any) => a.platform === 'facebook_page');
+        const fbAccount =
+          userAccounts.find((a: any) => a.platform === 'facebook_page' && String(a.id) === String(post.social_account_id)) ||
+          userAccounts.find((a: any) => a.platform === 'facebook_page');
         if (!fbAccount) throw new Error('Facebook page not connected');
         const fbPostId = await postToFacebookPage(mediaUrls, post.caption, fbAccount.access_token, fbAccount.platform_account_id, formatType, post.media_type);
         if (!finalPostId) finalPostId = fbPostId;

@@ -47,8 +47,10 @@ export async function GET(request: Request) {
     }
 
     try {
-      // Exchange existing token for a fresh long-lived token
-      const refreshUrl = `https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${appId}&client_secret=${appSecret}&fb_exchange_token=${account.access_token}`;
+      const isDirectIg = account.access_token.startsWith('IG');
+      const refreshUrl = isDirectIg
+        ? `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(account.access_token)}`
+        : `https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${appId}&client_secret=${appSecret}&fb_exchange_token=${encodeURIComponent(account.access_token)}`;
       const res = await fetch(refreshUrl);
       const data = await res.json();
 

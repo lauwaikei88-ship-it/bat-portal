@@ -1,8 +1,10 @@
 const META_GRAPH_URL = 'https://graph.facebook.com/v19.0';
+const IG_DIRECT_GRAPH_URL = 'https://graph.instagram.com/v21.0';
 
 /**
- * Post to Instagram via Meta Graph API.
- * Supports FEED (Image/Video), STORY (Image/Video), and CAROUSEL (Multiple Images/Videos).
+ * Post to Instagram via Meta Graph API (supports BOTH Facebook-linked EAA tokens
+ * and direct Instagram Login IG tokens without a Facebook Page!).
+ * Supports FEED (Image/Video Reels), STORY (Image/Video), and CAROUSEL.
  */
 export async function postToInstagram(
   mediaUrls: string[], 
@@ -14,6 +16,9 @@ export async function postToInstagram(
 ): Promise<string> {
   
   if (mediaUrls.length === 0) throw new Error('No media URLs provided');
+
+  // Direct Instagram Login tokens begin with "IG" and publish via graph.instagram.com
+  const graphBase = accessToken.startsWith('IG') ? IG_DIRECT_GRAPH_URL : META_GRAPH_URL;
 
   // Helper to create a single media container
   const createContainer = async (url: string, isCarouselItem: boolean, isStory: boolean, isVideo: boolean) => {
@@ -34,7 +39,7 @@ export async function postToInstagram(
       params.caption = caption;
     }
 
-    const res = await fetch(`${META_GRAPH_URL}/${igAccountId}/media`, {
+    const res = await fetch(`${graphBase}/${igAccountId}/media`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(params),
@@ -47,7 +52,7 @@ export async function postToInstagram(
   // Helper to wait for a container to be ready
   const waitForContainer = async (containerId: string) => {
     for (let attempt = 0; attempt < 24; attempt++) {
-      const res = await fetch(`${META_GRAPH_URL}/${containerId}?fields=status_code&access_token=${accessToken}`);
+      const res = await fetch(`${graphBase}/${containerId}?fields=status_code&access_token=${accessToken}`);
       const data = await res.json();
       const status = (data?.status_code ?? '').toUpperCase();
       
@@ -82,7 +87,7 @@ export async function postToInstagram(
       access_token: accessToken,
     };
     
-    const carouselRes = await fetch(`${META_GRAPH_URL}/${igAccountId}/media`, {
+    const carouselRes = await fetch(`${graphBase}/${igAccountId}/media`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(carouselParams),
@@ -94,7 +99,7 @@ export async function postToInstagram(
     await waitForContainer(carouselId);
 
     // Publish Carousel
-    const publishRes = await fetch(`${META_GRAPH_URL}/${igAccountId}/media_publish`, {
+    const publishRes = await fetch(`${graphBase}/${igAccountId}/media_publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ creation_id: carouselId, access_token: accessToken }),
@@ -113,7 +118,7 @@ export async function postToInstagram(
   await waitForContainer(creationId);
 
   // Publish
-  const publishRes = await fetch(`${META_GRAPH_URL}/${igAccountId}/media_publish`, {
+  const publishRes = await fetch(`${graphBase}/${igAccountId}/media_publish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ creation_id: creationId, access_token: accessToken }),

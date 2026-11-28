@@ -50,6 +50,8 @@ function OAuthBanner({ onSuccess }: { onSuccess: () => void }) {
                 ? 'Meta declined the authorisation request.'
                 : oauthError === 'no_pages_found'
                 ? 'No Facebook Pages or Instagram Business accounts were found. Make sure you manage at least one Facebook Page linked to an Instagram Business account.'
+                : oauthError === 'instagram_not_configured'
+                ? 'Instagram Direct Login is not configured yet. Add NEXT_PUBLIC_INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET to your Vercel environment variables.'
                 : oauthError}
             </p>
           </div>
@@ -280,6 +282,14 @@ export default function SettingsPage() {
                             <RefreshCw className="w-4 h-4" />
                             Refresh
                           </button>
+                          <a
+                            href="/api/auth/instagram"
+                            className="inline-flex items-center gap-2 bg-gradient-to-r from-pink-500 to-orange-500 hover:from-pink-600 hover:to-orange-600 text-white font-medium py-2 px-4 rounded-xl transition-all shadow-md shadow-pink-500/20"
+                            title="Connect any Instagram Business or Creator account directly without needing a Facebook Page"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Connect Instagram (No FB)
+                          </a>
                           <a
                             href="/api/auth/meta"
                             className="inline-flex items-center gap-2 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-medium py-2 px-5 rounded-xl transition-all shadow-md shadow-indigo-500/20"
