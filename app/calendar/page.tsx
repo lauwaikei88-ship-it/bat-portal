@@ -42,12 +42,21 @@ interface Post {
   caption: string;
   scheduled_at: string;
   media_url: string;
+  social_account_id?: string | null;
   post_to_ig: boolean;
   post_to_fb: boolean;
   format_type: string;
-  status: 'scheduled' | 'published' | 'failed' | 'error';
+  status: 'scheduled' | 'approved' | 'draft' | 'published' | 'failed' | 'error';
   media_type?: string;
 }
+
+interface SocialAccountLite {
+  id: string;
+  platform: string;
+  account_name: string;
+}
+
+type ListFilter = 'this_week' | 'upcoming' | 'drafts' | 'this_month' | 'last_month' | 'all';
 
 /** Convert a Google Drive share URL to a proxy-safe thumbnail URL */
 function toThumbnailUrl(rawUrl: string): string {
@@ -269,6 +278,9 @@ function EditPostModal({ post, onClose, onSave }: {
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function CalendarPage() {
   const [posts, setPosts] = useState<Post[]>([]);
+  const [accounts, setAccounts] = useState<SocialAccountLite[]>([]);
+  const [listFilter, setListFilter] = useState<ListFilter>('this_week');
+  const [accountFilter, setAccountFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [analyticsData, setAnalyticsData] = useState<{reach: number, engagementRate: string} | null>(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(true);
@@ -306,6 +318,12 @@ export default function CalendarPage() {
       }
     }
     fetchPosts();
+    fetch('/api/accounts')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.accounts && Array.isArray(d.accounts)) setAccounts(d.accounts);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -346,20 +364,82 @@ export default function CalendarPage() {
     setEditingPost(null);
   };
 
-  // Filter for this week's posts
+  const approveDraft = async (id: string) => {
+    try {
+      const res = await fetch(`/api/posts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'scheduled' }),
+      });
+      if (!res.ok) throw new Error('Failed to approve post');
+      const updated = await res.json();
+      setPosts(prev => prev.map(p => (String(p.id) === String(id) ? { ...p, ...updated, status: 'scheduled' } : p)));
+    } catch (err: any) {
+      alert('Failed to approve post: ' + err.message);
+    }
+  };
+
+  // Account lookup map so every post shows which account is posting
+  const accountById: Record<string, SocialAccountLite> = {};
+  for (const acc of accounts) {
+    accountById[String(acc.id)] = acc;
+  }
+
+  // Date range boundaries (local time)
   const now = new Date();
   const startOfWeek = new Date(now);
   startOfWeek.setDate(now.getDate() - now.getDay()); // Sunday
   startOfWeek.setHours(0, 0, 0, 0);
-  
+
   const endOfWeek = new Date(startOfWeek);
   endOfWeek.setDate(endOfWeek.getDate() + 6); // Saturday
   endOfWeek.setHours(23, 59, 59, 999);
+
+  const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const endOfThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+  const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
 
   const thisWeekPosts = posts.filter(p => {
     const d = new Date(p.scheduled_at);
     return d >= startOfWeek && d <= endOfWeek;
   });
+
+  const draftCount = posts.filter(p => p.status === 'draft').length;
+
+  // Filtered & sorted list (LATEST video on top!)
+  const filteredPosts = posts
+    .filter(p => {
+      if (accountFilter !== 'all' && String(p.social_account_id || '') !== accountFilter) {
+        return false;
+      }
+      const d = new Date(p.scheduled_at);
+      switch (listFilter) {
+        case 'this_week':
+          return d >= startOfWeek && d <= endOfWeek;
+        case 'upcoming':
+          return d >= now || p.status === 'scheduled' || p.status === 'approved' || p.status === 'draft';
+        case 'drafts':
+          return p.status === 'draft';
+        case 'this_month':
+          return d >= startOfThisMonth && d <= endOfThisMonth;
+        case 'last_month':
+          return d >= startOfLastMonth && d <= endOfLastMonth;
+        case 'all':
+        default:
+          return true;
+      }
+    })
+    .sort((a, b) => new Date(b.scheduled_at).getTime() - new Date(a.scheduled_at).getTime());
+
+  const filterHeadingMap: Record<ListFilter, string> = {
+    this_week: 'Posts This Week',
+    upcoming: 'Upcoming & Scheduled Posts',
+    drafts: 'Drafts Waiting for Approval',
+    this_month: 'Posts This Month',
+    last_month: 'Posts Last Month',
+    all: 'All Posts (Archive)',
+  };
 
   const getDayName = (dateStr: string) => {
     const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -599,13 +679,58 @@ export default function CalendarPage() {
             </div>
           </Card>
 
-          {/* All Posts List */}
+          {/* Filtered Posts List (Latest First, Hides Old Months by Default) */}
           <Card className="p-6">
-            <h3 className="font-semibold text-slate-800 mb-6">Posts This Week</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <div>
+                <h3 className="font-semibold text-slate-800">{filterHeadingMap[listFilter]}</h3>
+                <p className="text-xs text-slate-400 mt-0.5">Newest posts shown first · {filteredPosts.length} post{filteredPosts.length === 1 ? '' : 's'}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    ['this_week', 'This Week'],
+                    ['upcoming', 'Upcoming'],
+                    ['drafts', draftCount ? `Drafts (${draftCount})` : 'Drafts'],
+                    ['this_month', 'This Month'],
+                    ['last_month', 'Last Month'],
+                    ['all', 'All'],
+                  ] as [ListFilter, string][]
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setListFilter(key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      listFilter === key
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {accounts.length > 0 && (
+                  <select
+                    value={accountFilter}
+                    onChange={(e) => setAccountFilter(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="all">All Accounts</option>
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={String(acc.id)}>
+                        {acc.account_name} ({acc.platform === 'instagram' ? 'IG' : 'FB'})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
             <div className="flex flex-col gap-6">
-              {posts.length === 0 && !loading && (
+              {filteredPosts.length === 0 && !loading && (
                 <div className="text-center py-10 text-slate-400">
-                  <p>No posts scheduled this week.</p>
+                  <p>No posts in {filterHeadingMap[listFilter].toLowerCase()}.</p>
                 </div>
               )}
               {loading && (
@@ -613,10 +738,11 @@ export default function CalendarPage() {
                   <p>Loading posts...</p>
                  </div>
               )}
-              {posts.map(post => {
+              {filteredPosts.map(post => {
                 const thumbUrl = getFirstMediaUrl(post.media_url);
                 const allUrls = getAllMediaUrls(post.media_url);
                 const isVideo = post.media_type === 'VIDEO';
+                const acc = post.social_account_id ? accountById[String(post.social_account_id)] : undefined;
                 
                 return (
                   <div key={post.id} className="flex items-start gap-4 pb-6 border-b border-slate-100 last:border-0 last:pb-0">
@@ -653,25 +779,34 @@ export default function CalendarPage() {
                     </div>
                     <div className="flex-1 min-w-0 pt-0.5">
                       <p className="text-sm font-medium text-slate-800 line-clamp-1 mb-2">{post.caption}</p>
-                      <div className="flex items-center gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5 flex-wrap">
                         {post.status === 'published' && (
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-green-100 text-green-700 uppercase tracking-wider">Published</span>
                         )}
-                        {post.status === 'scheduled' && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-100 text-yellow-700 uppercase tracking-wider">Scheduled</span>
+                        {(post.status === 'scheduled' || post.status === 'approved') && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700 uppercase tracking-wider">Scheduled</span>
+                        )}
+                        {post.status === 'draft' && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 uppercase tracking-wider">Draft</span>
                         )}
                         {(post.status === 'failed' || post.status === 'error') && (
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700 uppercase tracking-wider">Failed</span>
                         )}
+
+                        {acc && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            @{acc.account_name}
+                          </span>
+                        )}
                         
                         {post.post_to_ig && (
-                          <div className={`px-2 py-0.5 rounded-md flex items-center gap-1.5 bg-pink-50 text-pink-600`}>
+                          <div className="px-2 py-0.5 rounded-md flex items-center gap-1.5 bg-pink-50 text-pink-600">
                             <InstagramIcon />
-                            <span className="text-[10px] font-semibold">Instagram {post.format_type === 'STORY' ? 'Story' : 'Feed'}</span>
+                            <span className="text-[10px] font-semibold">Instagram {isVideo ? 'Reel' : post.format_type === 'STORY' ? 'Story' : 'Feed'}</span>
                           </div>
                         )}
                         {post.post_to_fb && (
-                          <div className={`px-2 py-0.5 rounded-md flex items-center gap-1.5 bg-blue-50 text-blue-600`}>
+                          <div className="px-2 py-0.5 rounded-md flex items-center gap-1.5 bg-blue-50 text-blue-600">
                             <FacebookIcon />
                             <span className="text-[10px] font-semibold">Facebook Page</span>
                           </div>
@@ -680,6 +815,15 @@ export default function CalendarPage() {
                           {formatDate(post.scheduled_at)} · {formatTime(post.scheduled_at)}
                         </span>
                         <div className="ml-auto flex items-center gap-2">
+                          {post.status === 'draft' && (
+                            <button
+                              type="button"
+                              onClick={() => approveDraft(post.id)}
+                              className="rounded-md bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold transition-colors"
+                            >
+                              Approve
+                            </button>
+                          )}
                           <button
                             onClick={() => setEditingPost(post)}
                             className="text-slate-400 hover:text-blue-500 transition-colors"
